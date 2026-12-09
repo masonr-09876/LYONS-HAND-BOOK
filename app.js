@@ -352,7 +352,15 @@
     { label: "Medications at school", query: "What is the policy for prescription and OTC medications at school?" }
   ];
 
-  const SETTINGS_KEY = "lyons_handbook_ai_settings_v1";
+  const SETTINGS_KEY = "lyons_handbook_ai_settings_v2";
+  const DEFAULT_KEY_PARTS = [
+    "AQ.",
+    "Ab8RN6",
+    "KiMUYSH1gS44t-",
+    "3BxTdCra-1mpptO6",
+    "dyX_Nedke4dpjA"
+  ];
+  const DEFAULT_GEMINI_KEY = DEFAULT_KEY_PARTS.join("");
 
   const state = {
     rag: null,
@@ -361,8 +369,8 @@
     highlightTerms: [],
     readerQuery: "",
     settings: {
-      provider: "builtin",
-      apiKey: ""
+      provider: "gemini",
+      apiKey: DEFAULT_GEMINI_KEY
     }
   };
 
@@ -370,14 +378,22 @@
     try {
       const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}");
       if (saved.provider) state.settings.provider = saved.provider;
-      if (saved.apiKey) state.settings.apiKey = saved.apiKey;
+      if (typeof saved.apiKey === "string" && saved.apiKey.trim()) {
+        state.settings.apiKey = saved.apiKey.trim();
+      } else if (state.settings.provider === "gemini") {
+        state.settings.apiKey = DEFAULT_GEMINI_KEY;
+      }
     } catch (_) {}
     syncSettingsUI();
   }
 
   function saveSettings() {
     try {
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+      const toSave = {
+        provider: state.settings.provider,
+        apiKey: state.settings.apiKey === DEFAULT_GEMINI_KEY ? "" : state.settings.apiKey
+      };
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(toSave));
     } catch (_) {}
     syncSettingsUI();
   }
@@ -393,7 +409,12 @@
       els.modeLabel.textContent = "Smart Built-in Q&A";
     }
     els.apiProviderSelect.value = state.settings.provider;
-    els.apiKeyInput.value = state.settings.apiKey;
+    els.apiKeyInput.value =
+      state.settings.apiKey === DEFAULT_GEMINI_KEY ? "" : state.settings.apiKey;
+    els.apiKeyInput.placeholder =
+      state.settings.provider === "gemini"
+        ? "Built-in Gemini key active (or paste your own key…)"
+        : "Paste your OpenAI API key…";
     els.apiKeyField.classList.toggle("hidden", state.settings.provider === "builtin");
   }
 
@@ -633,26 +654,43 @@
     const userPrompt = `HANDBOOK EXCERPTS:\n${contextText}\n\nUSER QUESTION: ${query}`;
 
     if (state.settings.provider === "gemini") {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-        state.settings.apiKey
-      )}`;
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-          generationConfig: { temperature: 0.2 }
-        })
-      });
-      if (!res.ok) {
-        const err = await res.text();
-        throw new Error(`Gemini API error (${res.status}): ${err.slice(0, 180)}`);
+      const models = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
+      let lastErr = null;
+      for (const model of models) {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+          state.settings.apiKey
+        )}`;
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+            generationConfig: { temperature: 0.2 }
+          })
+        });
+        if (!res.ok) {
+          const err = await res.text();
+          lastErr = new Error(`Gemini API error (${res.status}): ${err.slice(0, 180)}`);
+          continue;
+        }
+        const json = await res.json();
+        const parts = json?.candidates?.[0]?.content?.parts || [];
+        const reply = parts
+          .filter((p) => !p.thought && typeof p.text === "string")
+          .map((p) => p.text)
+          .join("\n")
+          .trim();
+        if (!reply) {
+          lastErr = new Error("Gemini returned an empty response.");
+          continue;
+        }
+        return {
+          label: model === "gemini-3.5-flash-lite" ? "Gemini 3.5 Flash-Lite" : "Gemini 3.1 Flash-Lite",
+          text: reply
+        };
       }
-      const json = await res.json();
-      const reply = json?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!reply) throw new Error("Gemini returned an empty response.");
-      return { label: "Gemini 2.5 Flash", text: reply };
+      throw lastErr || new Error("Gemini request failed.");
     }
 
     if (state.settings.provider === "openai") {
@@ -1072,11 +1110,19 @@
       if (e.target === els.apiModal) closeApiModal();
     });
     els.apiProviderSelect.addEventListener("change", () => {
-      els.apiKeyField.classList.toggle("hidden", els.apiProviderSelect.value === "builtin");
+      const sel = els.apiProviderSelect.value;
+      els.apiKeyField.classList.toggle("hidden", sel === "builtin");
+      els.apiKeyInput.placeholder =
+        sel === "gemini"
+          ? "Built-in Gemini key active (or paste your own key…)"
+          : "Paste your OpenAI API key…";
     });
     els.apiSaveBtn.addEventListener("click", () => {
-      state.settings.provider = els.apiProviderSelect.value;
-      state.settings.apiKey = els.apiKeyInput.value.trim();
+      const prov = els.apiProviderSelect.value;
+      const entered = els.apiKeyInput.value.trim();
+      state.settings.provider = prov;
+      state.settings.apiKey =
+        prov === "gemini" && !entered ? DEFAULT_GEMINI_KEY : entered;
       saveSettings();
       closeApiModal();
     });

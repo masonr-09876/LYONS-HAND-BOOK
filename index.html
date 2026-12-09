@@ -22,9 +22,9 @@
       </div>
 
       <div class="header-actions">
-        <button type="button" class="mode-pill" id="mode-toggle-btn" title="Configure AI or Built-in Q&A Mode">
+        <button type="button" class="mode-pill is-ai" id="mode-toggle-btn" title="Configure AI or Built-in Q&amp;A Mode">
           <span class="mode-dot" aria-hidden="true"></span>
-          <span id="mode-label">Smart Built-in Q&amp;A</span>
+          <span id="mode-label">AI Mode: Gemini + RAG</span>
         </button>
         <button type="button" class="btn" id="upload-pdf-btn">
           <span>Load / Shrink PDF</span>
@@ -113,14 +113,14 @@
       <div class="form-field">
         <label for="api-provider-select">Answer Engine</label>
         <select id="api-provider-select">
-          <option value="builtin">Smart Built-in Q&amp;A (Free, instant, no key required)</option>
-          <option value="gemini">Google Gemini (gemini-2.5-flash + RAG chunks)</option>
+          <option value="gemini">Google Gemini (gemini-3.5-flash-lite + RAG chunks — Enabled)</option>
+          <option value="builtin">Smart Built-in Q&amp;A (Instant, offline, no API call)</option>
           <option value="openai">OpenAI (gpt-4o-mini + RAG chunks)</option>
         </select>
       </div>
-      <div class="form-field hidden" id="api-key-field">
+      <div class="form-field" id="api-key-field">
         <label for="api-key-input">API Key (stored only in your browser&rsquo;s localStorage)</label>
-        <input type="password" id="api-key-input" placeholder="Paste your Gemini or OpenAI API key…" autocomplete="off" />
+        <input type="password" id="api-key-input" placeholder="Built-in Gemini key active (or paste your own key…)" autocomplete="off" />
         <p class="form-help">Your key stays locally in your browser and is only sent directly to your chosen provider.</p>
       </div>
       <div class="modal-footer">
