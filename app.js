@@ -338,21 +338,28 @@
     pdfFileInput: document.getElementById("pdf-file-input"),
     uploadStatus: document.getElementById("upload-status"),
     exportJsonBtn: document.getElementById("export-json-btn"),
-    exportTxtBtn: document.getElementById("export-txt-btn")
+    exportTxtBtn: document.getElementById("export-txt-btn"),
+    themeToggleBtn: document.getElementById("theme-toggle-btn"),
+    themeLabel: document.getElementById("theme-label"),
+    fontSizeBtn: document.getElementById("font-size-btn")
   };
 
   const STARTER_TOPICS = [
-    { label: "Cell phone & electronics policy", query: "What is the cell phone and personal electronic devices policy?" },
-    { label: "Dress code rules", query: "What are the student dress code rules?" },
-    { label: "Attendance & tardies", query: "What are the attendance and tardy policies?" },
-    { label: "Grading scale (K-5 & 6-12)", query: "What is the grading scale and GPA system?" },
-    { label: "Athletic eligibility & lettering", query: "What are the eligibility and lettering requirements for sports?" },
-    { label: "Inclement weather & closings", query: "How does USD 405 announce snow days and inclement weather closings?" },
-    { label: "Graduation requirements", query: "What are the graduation requirements for USD 405?" },
-    { label: "Medications at school", query: "What is the policy for prescription and OTC medications at school?" }
+    { cat: "Devices", label: "Cell phone & electronics policy", query: "What is the cell phone and personal electronic devices policy?" },
+    { cat: "Dress Code", label: "Hoodies, hats & dress code rules", query: "What are the student dress code rules?" },
+    { cat: "Attendance", label: "Absences & tardy consequences", query: "What are the attendance and tardy policies?" },
+    { cat: "Academics", label: "Grading scale (K-5 & 6-12)", query: "What is the grading scale and GPA system?" },
+    { cat: "Athletics", label: "Eligibility & lettering rules", query: "What are the eligibility and lettering requirements for sports?" },
+    { cat: "Weather", label: "Snow days & early closings", query: "How does USD 405 announce snow days and inclement weather closings?" },
+    { cat: "Graduation", label: "High school graduation credits", query: "What are the graduation requirements for USD 405?" },
+    { cat: "Health", label: "Medications & nurse rules", query: "What is the policy for prescription and OTC medications at school?" }
   ];
 
   const SETTINGS_KEY = "lyons_handbook_ai_settings_v2";
+  const THEME_KEY = "lyons_handbook_theme_v1";
+  const FONT_SCALES = ["sm", "md", "lg"];
+  const FONT_LABELS = { sm: "Text: Sm", md: "Text: Md", lg: "Text: Lg" };
+
   const DEFAULT_KEY_PARTS = [
     "AQ.",
     "Ab8RN6",
@@ -368,14 +375,34 @@
     currentPdfPage: 8,
     highlightTerms: [],
     readerQuery: "",
+    theme: "dark",
+    fontScale: "md",
+    flashPage: false,
     settings: {
       provider: "gemini",
       apiKey: DEFAULT_GEMINI_KEY
     }
   };
 
+  function applyTheme(theme) {
+    state.theme = theme === "light" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", state.theme);
+    if (els.themeLabel) {
+      els.themeLabel.textContent = state.theme === "dark" ? "Light" : "Dark";
+    }
+    try {
+      localStorage.setItem(THEME_KEY, state.theme);
+    } catch (_) {}
+  }
+
   function loadSettings() {
     try {
+      const savedTheme = localStorage.getItem(THEME_KEY);
+      if (savedTheme === "light" || savedTheme === "dark") {
+        applyTheme(savedTheme);
+      } else {
+        applyTheme("dark");
+      }
       const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}");
       if (saved.provider) state.settings.provider = saved.provider;
       if (typeof saved.apiKey === "string" && saved.apiKey.trim()) {
@@ -383,7 +410,9 @@
       } else if (state.settings.provider === "gemini") {
         state.settings.apiKey = DEFAULT_GEMINI_KEY;
       }
-    } catch (_) {}
+    } catch (_) {
+      applyTheme("dark");
+    }
     syncSettingsUI();
   }
 
@@ -424,7 +453,10 @@
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "topic-chip";
-      btn.textContent = t.label;
+      btn.innerHTML = `
+        <span class="topic-chip-cat">${escapeHtml(t.cat)}</span>
+        <span class="topic-chip-label">${escapeHtml(t.label)}</span>
+      `;
       btn.addEventListener("click", () => submitQuestion(t.query));
       els.topicChips.appendChild(btn);
     }
@@ -520,7 +552,11 @@
         <div class="msg-meta">
           <span class="msg-badge">Searching handbook chunks…</span>
         </div>
-        <div class="msg-answer"><p>Retrieving relevant sections…</p></div>
+        <div class="loading-bars" aria-label="Loading answer">
+          <div class="shimmer-line" style="width: 92%"></div>
+          <div class="shimmer-line" style="width: 78%"></div>
+          <div class="shimmer-line" style="width: 58%"></div>
+        </div>
       </div>
     `;
     els.chatMessages.appendChild(wrap);
@@ -587,7 +623,10 @@
       <div class="msg-card">
         <div class="msg-meta">
           <span class="msg-badge">Smart Built-in Handbook Q&amp;A</span>
-          <span>${hits.length} matching sections (~${totalWords} words)</span>
+          <div class="msg-meta-right">
+            <span>${hits.length} matching sections (~${totalWords} words)</span>
+            <button type="button" class="copy-btn" data-copy-answer>Copy</button>
+          </div>
         </div>
         <div class="msg-answer">
           ${paragraphsHtml}
@@ -607,7 +646,10 @@
       <div class="msg-card">
         <div class="msg-meta">
           <span class="msg-badge">${escapeHtml(modeLabel)} • Grounded RAG Answer</span>
-          <span>Context: ${hits.length} chunks (~${totalWords} words)</span>
+          <div class="msg-meta-right">
+            <span>Context: ${hits.length} chunks (~${totalWords} words)</span>
+            <button type="button" class="copy-btn" data-copy-answer>Copy</button>
+          </div>
         </div>
         <div class="msg-answer">
           ${renderMarkdownishWithCitations(aiText, hits)}
@@ -619,6 +661,21 @@
   }
 
   function wireCardEvents(cardEl, queryTerms) {
+    const copyBtn = cardEl.querySelector("[data-copy-answer]");
+    if (copyBtn) {
+      copyBtn.addEventListener("click", async () => {
+        const text = cardEl.querySelector(".msg-answer")?.innerText?.trim() || "";
+        if (!text) return;
+        try {
+          await navigator.clipboard.writeText(text);
+          copyBtn.textContent = "Copied";
+          setTimeout(() => {
+            copyBtn.textContent = "Copy";
+          }, 1400);
+        } catch (_) {}
+      });
+    }
+
     cardEl.querySelectorAll("[data-toggle-source]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const body = btn.nextElementSibling;
@@ -630,6 +687,7 @@
       btn.addEventListener("click", () => {
         const pdfPage = parseInt(btn.getAttribute("data-pdf-page"), 10);
         if (!Number.isNaN(pdfPage)) {
+          state.flashPage = true;
           openPageInReader(pdfPage, queryTerms);
         }
       });
@@ -808,6 +866,9 @@
     const printedLabel =
       pageObj.printedPage != null ? `Handbook p. ${pageObj.printedPage}` : "Front Matter";
 
+    const flashClass = state.flashPage ? " flash" : "";
+    state.flashPage = false;
+
     els.readerBody.innerHTML = `
       <div class="page-nav">
         <button type="button" class="btn btn-sm" id="prev-page-btn" ${pageObj.pdfPage <= 1 ? "disabled" : ""}>← Prev</button>
@@ -818,8 +879,13 @@
         </div>
         <button type="button" class="btn btn-sm" id="next-page-btn" ${pageObj.pdfPage >= total ? "disabled" : ""}>Next →</button>
       </div>
-      <div class="page-paper">${highlightTextHtml(pageObj.text || "(Blank or cover page)", state.highlightTerms)}</div>
+      <div class="page-paper${flashClass}" data-font-scale="${state.fontScale}">${highlightTextHtml(pageObj.text || "(Blank or cover page)", state.highlightTerms)}</div>
     `;
+    if (flashClass) {
+      setTimeout(() => {
+        els.readerBody.querySelector(".page-paper")?.classList.remove("flash");
+      }, 900);
+    }
 
     document.getElementById("prev-page-btn")?.addEventListener("click", () => {
       openPageInReader(state.currentPdfPage - 1, state.highlightTerms);
@@ -1171,6 +1237,19 @@
         .map((p) => `=== PDF PAGE ${p.pdfPage}${p.printedPage != null ? ` (Handbook Page ${p.printedPage})` : ""} ===\n${p.text}`)
         .join("\n\n");
       downloadFile("handbook-text.txt", txt, "text/plain");
+    });
+
+    els.themeToggleBtn?.addEventListener("click", () => {
+      applyTheme(state.theme === "dark" ? "light" : "dark");
+    });
+
+    els.fontSizeBtn?.addEventListener("click", () => {
+      const idx = (FONT_SCALES.indexOf(state.fontScale) + 1) % FONT_SCALES.length;
+      state.fontScale = FONT_SCALES[idx];
+      els.fontSizeBtn.textContent = FONT_LABELS[state.fontScale];
+      if (state.activeReaderTab === "page") {
+        renderPageReader();
+      }
     });
   }
 

@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>USD 405 Lyons Handbook AI — Parent &amp; Student Policy Assistant</title>
-  <meta name="description" content="Ask questions about the Lyons USD 405 Parent-Student Handbook using instant chunked RAG search with page citations and optional AI API support." />
+  <meta name="description" content="Ask questions about the Lyons USD 405 Parent-Student Handbook using instant chunked RAG search with page citations and Gemini AI support." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -14,7 +14,12 @@
   <div class="app-shell">
     <header class="app-header">
       <div class="brand">
-        <div class="brand-crest" aria-hidden="true">405</div>
+        <div class="brand-crest" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2.5 4.5 5.5v6c0 4.9 3.2 8.9 7.5 10 4.3-1.1 7.5-5.1 7.5-10v-6L12 2.5Z"/>
+            <path d="M9 11.5 11 13.5 15.5 9"/>
+          </svg>
+        </div>
         <div class="brand-text">
           <h1 class="brand-title">USD 405 Lyons Handbook AI</h1>
           <p class="brand-subtitle" id="handbook-summary">Loading handbook index…</p>
@@ -30,7 +35,10 @@
           <span>Load / Shrink PDF</span>
         </button>
         <button type="button" class="btn btn-text-hide" id="api-settings-btn">
-          <span>AI Key (Optional)</span>
+          <span>AI Settings</span>
+        </button>
+        <button type="button" class="btn btn-icon" id="theme-toggle-btn" title="Switch light / dark theme" aria-label="Toggle light or dark theme">
+          <span id="theme-label">Light</span>
         </button>
       </div>
     </header>
@@ -51,8 +59,8 @@
           <article class="welcome-panel">
             <h2>Ask anything in the USD 405 Parent-Student Handbook</h2>
             <p>
-              Instead of sending an entire 67-page PDF at once (which hits AI &ldquo;file too big&rdquo; limits),
-              this assistant searches a compact chunked index and pulls only the exact policy sections with page citations.
+              Instead of feeding a 67-page PDF all at once (which hits AI &ldquo;file too big&rdquo; limits),
+              this assistant searches a compact chunked index and pulls only the matching policy sections with verified page citations.
             </p>
             <div class="topic-grid" id="topic-chips" aria-label="Popular handbook topics"></div>
           </article>
@@ -69,21 +77,24 @@
               ></textarea>
             </div>
             <button type="submit" class="btn btn-primary" id="send-btn">Ask</button>
-            <button type="button" class="btn" id="clear-chat-btn" title="Clear conversation">Clear</button>
+            <button type="button" class="btn btn-sm" id="clear-chat-btn" title="Clear conversation">Clear</button>
           </form>
           <div class="composer-hint">
             <span>Click any <code>p. X</code> citation to jump straight to that handbook page.</span>
-            <span>Enter to send</span>
+            <span>Enter to send • Shift+Enter for new line</span>
           </div>
         </div>
       </section>
 
       <aside class="reader-pane" id="reader-pane" aria-label="Handbook Reader and Index">
         <div class="reader-toolbar">
-          <div class="reader-tabs" role="tablist">
-            <button type="button" class="reader-tab active" data-tab="page" id="tab-page-btn" role="tab">Page Reader</button>
-            <button type="button" class="reader-tab" data-tab="toc" id="tab-toc-btn" role="tab">Contents</button>
-            <button type="button" class="reader-tab" data-tab="search" id="tab-search-btn" role="tab">Full Search</button>
+          <div class="reader-tabs-row">
+            <div class="reader-tabs" role="tablist">
+              <button type="button" class="reader-tab active" data-tab="page" id="tab-page-btn" role="tab">Page Reader</button>
+              <button type="button" class="reader-tab" data-tab="toc" id="tab-toc-btn" role="tab">Contents</button>
+              <button type="button" class="reader-tab" data-tab="search" id="tab-search-btn" role="tab">Full Search</button>
+            </div>
+            <button type="button" class="btn btn-sm" id="font-size-btn" title="Change reader text size">Text: Md</button>
           </div>
           <div class="reader-search-row hidden" id="reader-search-row">
             <input
