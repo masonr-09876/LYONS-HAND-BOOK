@@ -254,29 +254,101 @@ textarea {
   padding: 0.44rem 0.62rem;
 }
 
-.mode-pill {
+.model-picker-wrap {
   display: inline-flex;
   align-items: center;
-  gap: 0.42rem;
-  padding: 0.38rem 0.78rem;
+  gap: 0.4rem;
+  padding: 0.24rem 0.68rem 0.24rem 0.65rem;
   border-radius: 999px;
-  font-size: 0.78rem;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--inner-highlight);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.model-picker-wrap:hover,
+.model-picker-wrap:focus-within {
+  border-color: var(--accent-border);
+  background: var(--surface-hover);
+}
+
+.model-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--gold);
+  flex-shrink: 0;
+}
+
+.model-select {
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 0.8rem;
   font-weight: 600;
-  background: var(--accent-soft);
-  color: var(--accent);
-  border: 1px solid var(--accent-border);
+  cursor: pointer;
+  outline: none;
+  padding: 0.16rem 0.2rem 0.16rem 0;
+  max-width: 280px;
+}
+
+.model-select option {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.dev-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.36rem;
+  padding: 0.36rem 0.72rem;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+  background: var(--gold-soft);
+  color: var(--gold);
+  border: 1px solid var(--gold-border);
   cursor: pointer;
   transition: transform 0.12s ease, background 0.15s ease;
 }
 
-.mode-pill:hover {
+.dev-pill:hover {
   transform: translateY(-1px);
 }
 
-.mode-pill.is-ai {
-  background: var(--gold-soft);
-  color: var(--gold);
-  border-color: var(--gold-border);
+.dev-real-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.08rem 0.42rem;
+  border-radius: 4px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-strong);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.dev-diag {
+  margin-top: 0.6rem;
+  padding: 0.5rem 0.68rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  border: 1px dashed var(--gold-border);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.85rem;
+}
+
+.dev-card-actions {
+  margin-top: 0.7rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
 }
 
 .mode-dot {

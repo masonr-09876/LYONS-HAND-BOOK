@@ -305,8 +305,10 @@
     workspace: document.getElementById("workspace"),
     mobileTabs: document.querySelectorAll(".mobile-tab"),
     handbookSummary: document.getElementById("handbook-summary"),
-    modeToggleBtn: document.getElementById("mode-toggle-btn"),
-    modeLabel: document.getElementById("mode-label"),
+    modelSelect: document.getElementById("model-select"),
+    devPanelBtn: document.getElementById("dev-panel-btn"),
+    devExitBtn: document.getElementById("dev-exit-btn"),
+    devModalExitBtn: document.getElementById("dev-modal-exit-btn"),
     ragStatsText: document.getElementById("rag-stats-text"),
     ragContextBadge: document.getElementById("rag-context-badge"),
     chatMessages: document.getElementById("chat-messages"),
@@ -322,7 +324,6 @@
     readerSearchClear: document.getElementById("page-search-clear"),
     readerBody: document.getElementById("reader-body"),
 
-    apiSettingsBtn: document.getElementById("api-settings-btn"),
     apiModal: document.getElementById("api-modal"),
     apiModalClose: document.getElementById("api-modal-close"),
     apiProviderSelect: document.getElementById("api-provider-select"),
@@ -355,8 +356,62 @@
     { cat: "Health", label: "Medications & nurse rules", query: "What is the policy for prescription and OTC medications at school?" }
   ];
 
-  const SETTINGS_KEY = "lyons_handbook_ai_settings_v2";
+  const MODEL_CATALOG = [
+    {
+      id: "lookup-1.0",
+      publicName: "Handbook Lookup 1.0",
+      provider: "gemini",
+      realModel: "gemini-3.5-flash-lite",
+      fallbacks: ["gemini-3.1-flash-lite", "gemini-flash-lite-latest"]
+    },
+    {
+      id: "lookup-1.1",
+      publicName: "Handbook Lookup 1.1 Fast",
+      provider: "gemini",
+      realModel: "gemini-3.1-flash-lite",
+      fallbacks: ["gemini-3.5-flash-lite", "gemini-flash-lite-latest"]
+    },
+    {
+      id: "lookup-2.0",
+      publicName: "Handbook Lookup 2.0",
+      provider: "gemini",
+      realModel: "gemini-3-flash-preview",
+      fallbacks: ["gemini-flash-latest", "gemini-3.5-flash-lite"]
+    },
+    {
+      id: "lookup-max",
+      publicName: "Handbook Lookup Max",
+      provider: "gemini",
+      realModel: "gemini-flash-latest",
+      fallbacks: ["gemini-3-flash-preview", "gemini-3.5-flash-lite"]
+    },
+    {
+      id: "lookup-lite",
+      publicName: "Handbook Lookup Lite",
+      provider: "gemini",
+      realModel: "gemini-flash-lite-latest",
+      fallbacks: ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"]
+    },
+    {
+      id: "lookup-instant",
+      publicName: "Handbook Lookup Instant",
+      provider: "builtin",
+      realModel: "local-bm25-extractive",
+      fallbacks: []
+    },
+    {
+      id: "openai-mini",
+      publicName: "Handbook Lookup Custom",
+      provider: "openai",
+      realModel: "gpt-4o-mini",
+      fallbacks: [],
+      devOnly: true
+    }
+  ];
+
+  const SETTINGS_KEY = "lyons_handbook_settings_v3";
   const THEME_KEY = "lyons_handbook_theme_v1";
+  const DEV_MODE_KEY = "lyons_handbook_dev_mode_v1";
   const FONT_SCALES = ["sm", "md", "lg"];
   const FONT_LABELS = { sm: "Text: Sm", md: "Text: Md", lg: "Text: Lg" };
 
@@ -378,11 +433,21 @@
     theme: "dark",
     fontScale: "md",
     flashPage: false,
+    devMode: false,
     settings: {
-      provider: "gemini",
+      modelId: "lookup-1.0",
       apiKey: DEFAULT_GEMINI_KEY
     }
   };
+
+  function getActiveModel() {
+    return MODEL_CATALOG.find((m) => m.id === state.settings.modelId) || MODEL_CATALOG[0];
+  }
+
+  function isBigBackRuleTrigger(query) {
+    const normalized = (query || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    return normalized.includes("bigbackrule");
+  }
 
   function applyTheme(theme) {
     state.theme = theme === "light" ? "light" : "dark";
@@ -395,20 +460,100 @@
     } catch (_) {}
   }
 
+  function setDevMode(enabled, announce = false) {
+    state.devMode = Boolean(enabled);
+    try {
+      sessionStorage.setItem(DEV_MODE_KEY, state.devMode ? "1" : "0");
+    } catch (_) {}
+
+    // If exiting dev mode while on a devOnly model, revert to lookup-1.0
+    const cur = getActiveModel();
+    if (!state.devMode && cur.devOnly) {
+      state.settings.modelId = "lookup-1.0";
+      state.settings.apiKey = DEFAULT_GEMINI_KEY;
+      saveSettings();
+    }
+
+    syncSettingsUI();
+    updateHandbookHeader();
+    refreshExistingCardsForDevMode();
+
+    if (announce) {
+      appendDevModeNotice(state.devMode);
+    }
+  }
+
+  function refreshExistingCardsForDevMode() {
+    els.chatMessages.querySelectorAll(".dev-real-tag, .dev-diag").forEach((el) => {
+      el.classList.toggle("hidden", !state.devMode);
+    });
+  }
+
+  function appendDevModeNotice(enabled) {
+    const wrap = document.createElement("div");
+    wrap.className = "msg msg-assistant";
+    const active = getActiveModel();
+    if (enabled) {
+      wrap.innerHTML = `
+        <div class="msg-card">
+          <div class="msg-meta">
+            <span class="msg-badge">DEV MODE UNLOCKED</span>
+            <span class="dev-real-tag">passphrase: BIGBACKRULE</span>
+          </div>
+          <div class="msg-answer">
+            <p><strong>Developer visibility is now ON.</strong> Real underlying model names are revealed in the selector and on every answer card, along with retrieval scores, latency, PDF tools, and API key overrides.</p>
+            <p>Active model: <code>${escapeHtml(active.publicName)}</code> → <code>${escapeHtml(active.realModel)}</code></p>
+          </div>
+          <div class="dev-card-actions">
+            <button type="button" class="btn btn-sm btn-primary" data-open-dev-modal>Open Dev Console</button>
+            <button type="button" class="btn btn-sm" data-open-pdf-modal>Open PDF Tool</button>
+            <button type="button" class="btn btn-sm" data-exit-dev>Exit Dev Mode</button>
+          </div>
+        </div>
+      `;
+      wrap.querySelector("[data-open-dev-modal]")?.addEventListener("click", () => {
+        els.apiModal?.classList.add("open");
+      });
+      wrap.querySelector("[data-open-pdf-modal]")?.addEventListener("click", () => {
+        els.uploadModal?.classList.add("open");
+      });
+      wrap.querySelector("[data-exit-dev]")?.addEventListener("click", () => {
+        setDevMode(false, true);
+      });
+    } else {
+      wrap.innerHTML = `
+        <div class="msg-card">
+          <div class="msg-meta">
+            <span class="msg-badge">Handbook Lookup</span>
+          </div>
+          <div class="msg-answer">
+            <p>Developer mode has been turned off. Real model names and developer controls are now hidden.</p>
+          </div>
+        </div>
+      `;
+    }
+    els.chatMessages.appendChild(wrap);
+    els.chatMessages.scrollTop = els.chatMessages.scrollHeight;
+  }
+
   function loadSettings() {
     try {
       const savedTheme = localStorage.getItem(THEME_KEY);
-      if (savedTheme === "light" || savedTheme === "dark") {
-        applyTheme(savedTheme);
-      } else {
-        applyTheme("dark");
-      }
+      applyTheme(savedTheme === "light" ? "light" : "dark");
+
+      state.devMode = sessionStorage.getItem(DEV_MODE_KEY) === "1";
+
       const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}");
-      if (saved.provider) state.settings.provider = saved.provider;
+      if (saved.modelId && MODEL_CATALOG.some((m) => m.id === saved.modelId)) {
+        state.settings.modelId = saved.modelId;
+      }
+      const model = getActiveModel();
       if (typeof saved.apiKey === "string" && saved.apiKey.trim()) {
         state.settings.apiKey = saved.apiKey.trim();
-      } else if (state.settings.provider === "gemini") {
+      } else if (model.provider === "gemini") {
         state.settings.apiKey = DEFAULT_GEMINI_KEY;
+      } else {
+        state.settings.apiKey = "";
       }
     } catch (_) {
       applyTheme("dark");
@@ -419,32 +564,60 @@
   function saveSettings() {
     try {
       const toSave = {
-        provider: state.settings.provider,
+        modelId: state.settings.modelId,
         apiKey: state.settings.apiKey === DEFAULT_GEMINI_KEY ? "" : state.settings.apiKey
       };
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(toSave));
     } catch (_) {}
     syncSettingsUI();
+    updateHandbookHeader();
+  }
+
+  function populateModelSelects() {
+    const visibleModels = MODEL_CATALOG.filter((m) => state.devMode || !m.devOnly);
+
+    if (els.modelSelect) {
+      els.modelSelect.innerHTML = "";
+      for (const m of visibleModels) {
+        const opt = document.createElement("option");
+        opt.value = m.id;
+        opt.textContent = state.devMode
+          ? `${m.publicName} [${m.realModel}]`
+          : m.publicName;
+        els.modelSelect.appendChild(opt);
+      }
+      els.modelSelect.value = state.settings.modelId;
+    }
+
+    if (els.apiProviderSelect) {
+      els.apiProviderSelect.innerHTML = "";
+      for (const m of MODEL_CATALOG) {
+        const opt = document.createElement("option");
+        opt.value = m.id;
+        opt.textContent = `${m.publicName} → ${m.realModel} (${m.provider})`;
+        els.apiProviderSelect.appendChild(opt);
+      }
+      els.apiProviderSelect.value = state.settings.modelId;
+    }
   }
 
   function syncSettingsUI() {
-    const isAi = state.settings.provider !== "builtin" && Boolean(state.settings.apiKey);
-    els.modeToggleBtn.classList.toggle("is-ai", isAi);
-    if (state.settings.provider === "gemini" && state.settings.apiKey) {
-      els.modeLabel.textContent = "AI Mode: Gemini + RAG";
-    } else if (state.settings.provider === "openai" && state.settings.apiKey) {
-      els.modeLabel.textContent = "AI Mode: OpenAI + RAG";
-    } else {
-      els.modeLabel.textContent = "Smart Built-in Q&A";
+    populateModelSelects();
+    const active = getActiveModel();
+
+    els.devPanelBtn?.classList.toggle("hidden", !state.devMode);
+    els.uploadPdfBtn?.classList.toggle("hidden", !state.devMode);
+    els.devExitBtn?.classList.toggle("hidden", !state.devMode);
+
+    if (els.apiKeyInput && els.apiKeyField) {
+      els.apiKeyInput.value =
+        state.settings.apiKey === DEFAULT_GEMINI_KEY ? "" : state.settings.apiKey;
+      els.apiKeyInput.placeholder =
+        active.provider === "gemini"
+          ? "Built-in Gemini key active (or paste custom key…)"
+          : "Paste your OpenAI API key…";
+      els.apiKeyField.classList.toggle("hidden", active.provider === "builtin");
     }
-    els.apiProviderSelect.value = state.settings.provider;
-    els.apiKeyInput.value =
-      state.settings.apiKey === DEFAULT_GEMINI_KEY ? "" : state.settings.apiKey;
-    els.apiKeyInput.placeholder =
-      state.settings.provider === "gemini"
-        ? "Built-in Gemini key active (or paste your own key…)"
-        : "Paste your OpenAI API key…";
-    els.apiKeyField.classList.toggle("hidden", state.settings.provider === "builtin");
   }
 
   function initTopics() {
@@ -463,13 +636,25 @@
   }
 
   function updateHandbookHeader() {
+    if (!state.rag) return;
     const d = state.rag.data;
-    const jsonKB = Math.round((JSON.stringify(d).length / 1024));
-    els.handbookSummary.textContent =
-      `${d.school} (${d.schoolYear}) • ${d.totalPages} pages indexed into ${d.totalChunks} compact sections (~${jsonKB} KB)`;
-    els.ragStatsText.innerHTML =
-      `<strong>${d.totalPages} pages</strong> compressed into <strong>${d.totalChunks} searchable chunks</strong>`;
-    els.ragContextBadge.textContent = "Ready • Sends top 5 chunks (~1,500 words) per question";
+    const active = getActiveModel();
+    const sectionCount = (d.sections || []).length;
+
+    if (state.devMode) {
+      const jsonKB = Math.round(JSON.stringify(d).length / 1024);
+      els.handbookSummary.textContent =
+        `${d.school} (${d.schoolYear}) • ${d.totalPages} pages • ${d.totalChunks} RAG chunks (~${jsonKB} KB)`;
+      els.ragStatsText.innerHTML =
+        `<strong>DEV:</strong> ${d.totalPages} pages / ${d.totalChunks} chunks / ${sectionCount} sections`;
+      els.ragContextBadge.textContent = `Real model: ${active.realModel}`;
+    } else {
+      els.handbookSummary.textContent =
+        `${d.school} (${d.schoolYear}) • Parent & Student Policy Guide`;
+      els.ragStatsText.innerHTML =
+        `<strong>${d.totalPages} pages</strong> • <strong>${sectionCount} policy sections</strong>`;
+      els.ragContextBadge.textContent = active.publicName;
+    }
   }
 
   function highlightTextHtml(text, terms) {
@@ -545,14 +730,16 @@
   }
 
   function createAssistantPlaceholder() {
+    const active = getActiveModel();
     const wrap = document.createElement("div");
     wrap.className = "msg msg-assistant";
     wrap.innerHTML = `
       <div class="msg-card">
         <div class="msg-meta">
-          <span class="msg-badge">Searching handbook chunks…</span>
+          <span class="msg-badge">${escapeHtml(active.publicName)}</span>
+          <span class="dev-real-tag${state.devMode ? "" : " hidden"}">${escapeHtml(active.realModel)}</span>
         </div>
-        <div class="loading-bars" aria-label="Loading answer">
+        <div class="loading-bars" aria-label="Looking up handbook policy">
           <div class="shimmer-line" style="width: 92%"></div>
           <div class="shimmer-line" style="width: 78%"></div>
           <div class="shimmer-line" style="width: 58%"></div>
@@ -595,16 +782,37 @@
 
     return `
       <div class="sources-wrap">
-        <p class="sources-heading">Retrieved Handbook Excerpts (${hits.length} sections sent instead of full 67-page PDF)</p>
+        <p class="sources-heading">Handbook Sources (${hits.length} matching sections)</p>
         <div class="source-list">${items}</div>
       </div>
     `;
   }
 
-  function renderBuiltinCard(cardEl, query, hits, queryTerms) {
-    const answer = state.rag.buildGroundedAnswer(query, hits);
+  function buildDevDiagHtml(realModel, hits, elapsedMs) {
     const totalWords = hits.reduce((sum, h) => sum + h.chunk.text.split(/\s+/).length, 0);
-    els.ragContextBadge.textContent = `Last query: ${hits.length} chunks (~${totalWords} words) retrieved`;
+    const chunkSummary = hits
+      .slice(0, 4)
+      .map((h) => `${h.chunk.id}:${h.score.toFixed(1)}`)
+      .join(", ");
+    return `
+      <div class="dev-diag${state.devMode ? "" : " hidden"}">
+        <span>model=${escapeHtml(realModel)}</span>
+        <span>latency=${elapsedMs}ms</span>
+        <span>context=${hits.length} chunks (~${totalWords} words)</span>
+        <span>top=[${escapeHtml(chunkSummary)}]</span>
+      </div>
+    `;
+  }
+
+  function renderBuiltinCard(cardEl, query, hits, queryTerms, elapsedMs = 0) {
+    const answer = state.rag.buildGroundedAnswer(query, hits);
+    const active = getActiveModel();
+    const publicLabel = active.provider === "builtin" ? active.publicName : "Handbook Lookup Instant";
+    const realModel = "local-bm25-extractive";
+
+    els.ragContextBadge.textContent = state.devMode
+      ? `Real model: ${realModel} (${elapsedMs}ms)`
+      : publicLabel;
 
     const paragraphsHtml = answer.paragraphs
       .map((p) => `<p>${escapeHtml(p)}</p>`)
@@ -622,9 +830,12 @@
     cardEl.innerHTML = `
       <div class="msg-card">
         <div class="msg-meta">
-          <span class="msg-badge">Smart Built-in Handbook Q&amp;A</span>
+          <div style="display:flex;align-items:center;gap:0.45rem;flex-wrap:wrap;">
+            <span class="msg-badge">${escapeHtml(publicLabel)}</span>
+            <span class="dev-real-tag${state.devMode ? "" : " hidden"}">${escapeHtml(realModel)}</span>
+          </div>
           <div class="msg-meta-right">
-            <span>${hits.length} matching sections (~${totalWords} words)</span>
+            <span>${hits.length} sections</span>
             <button type="button" class="copy-btn" data-copy-answer>Copy</button>
           </div>
         </div>
@@ -632,28 +843,34 @@
           ${paragraphsHtml}
           ${bulletsHtml}
         </div>
+        ${buildDevDiagHtml(realModel, hits, elapsedMs)}
         ${buildSourcesHtml(hits, queryTerms)}
       </div>
     `;
     wireCardEvents(cardEl, queryTerms);
   }
 
-  function renderAICard(cardEl, modeLabel, aiText, hits, queryTerms) {
-    const totalWords = hits.reduce((sum, h) => sum + h.chunk.text.split(/\s+/).length, 0);
-    els.ragContextBadge.textContent = `Sent ${hits.length} chunks (~${totalWords} words) to ${modeLabel}`;
+  function renderAICard(cardEl, publicLabel, realModel, aiText, hits, queryTerms, elapsedMs) {
+    els.ragContextBadge.textContent = state.devMode
+      ? `Real model: ${realModel} (${elapsedMs}ms)`
+      : publicLabel;
 
     cardEl.innerHTML = `
       <div class="msg-card">
         <div class="msg-meta">
-          <span class="msg-badge">${escapeHtml(modeLabel)} • Grounded RAG Answer</span>
+          <div style="display:flex;align-items:center;gap:0.45rem;flex-wrap:wrap;">
+            <span class="msg-badge">${escapeHtml(publicLabel)}</span>
+            <span class="dev-real-tag${state.devMode ? "" : " hidden"}">${escapeHtml(realModel)}</span>
+          </div>
           <div class="msg-meta-right">
-            <span>Context: ${hits.length} chunks (~${totalWords} words)</span>
+            <span>${hits.length} sections</span>
             <button type="button" class="copy-btn" data-copy-answer>Copy</button>
           </div>
         </div>
         <div class="msg-answer">
           ${renderMarkdownishWithCitations(aiText, hits)}
         </div>
+        ${buildDevDiagHtml(realModel, hits, elapsedMs)}
         ${buildSourcesHtml(hits, queryTerms)}
       </div>
     `;
@@ -695,6 +912,7 @@
   }
 
   async function callExternalAI(query, hits) {
+    const active = getActiveModel();
     const contextText = hits
       .map((h) => {
         const c = h.chunk;
@@ -711,12 +929,13 @@
 
     const userPrompt = `HANDBOOK EXCERPTS:\n${contextText}\n\nUSER QUESTION: ${query}`;
 
-    if (state.settings.provider === "gemini") {
-      const models = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
+    if (active.provider === "gemini") {
+      const apiKey = state.settings.apiKey || DEFAULT_GEMINI_KEY;
+      const modelsToTry = [active.realModel, ...(active.fallbacks || [])];
       let lastErr = null;
-      for (const model of models) {
+      for (const model of modelsToTry) {
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-          state.settings.apiKey
+          apiKey
         )}`;
         const res = await fetch(url, {
           method: "POST",
@@ -729,7 +948,7 @@
         });
         if (!res.ok) {
           const err = await res.text();
-          lastErr = new Error(`Gemini API error (${res.status}): ${err.slice(0, 180)}`);
+          lastErr = new Error(`API error (${res.status}): ${err.slice(0, 160)}`);
           continue;
         }
         const json = await res.json();
@@ -740,18 +959,19 @@
           .join("\n")
           .trim();
         if (!reply) {
-          lastErr = new Error("Gemini returned an empty response.");
+          lastErr = new Error("Empty model response.");
           continue;
         }
         return {
-          label: model === "gemini-3.5-flash-lite" ? "Gemini 3.5 Flash-Lite" : "Gemini 3.1 Flash-Lite",
+          publicLabel: active.publicName,
+          realModel: model,
           text: reply
         };
       }
-      throw lastErr || new Error("Gemini request failed.");
+      throw lastErr || new Error("Lookup request failed.");
     }
 
-    if (state.settings.provider === "openai") {
+    if (active.provider === "openai") {
       const res = await fetch("https://api.openai.com/v1/chat/completions", {
         method: "POST",
         headers: {
@@ -759,7 +979,7 @@
           Authorization: `Bearer ${state.settings.apiKey}`
         },
         body: JSON.stringify({
-          model: "gpt-4o-mini",
+          model: active.realModel,
           temperature: 0.2,
           messages: [
             { role: "system", content: systemPrompt },
@@ -769,15 +989,19 @@
       });
       if (!res.ok) {
         const err = await res.text();
-        throw new Error(`OpenAI API error (${res.status}): ${err.slice(0, 180)}`);
+        throw new Error(`OpenAI API error (${res.status}): ${err.slice(0, 160)}`);
       }
       const json = await res.json();
       const reply = json?.choices?.[0]?.message?.content;
       if (!reply) throw new Error("OpenAI returned an empty response.");
-      return { label: "OpenAI gpt-4o-mini", text: reply };
+      return {
+        publicLabel: active.publicName,
+        realModel: active.realModel,
+        text: reply
+      };
     }
 
-    throw new Error("Unsupported AI provider");
+    throw new Error("Unsupported engine");
   }
 
   async function submitQuestion(rawQuestion) {
@@ -788,6 +1012,13 @@
     els.questionInput.style.height = "auto";
     appendUserMessage(query);
 
+    // Secret Dev Mode passphrase check
+    if (isBigBackRuleTrigger(query)) {
+      setDevMode(!state.devMode, true);
+      return;
+    }
+
+    const startTime = Date.now();
     const placeholder = createAssistantPlaceholder();
     const hits = state.rag.search(query, 5);
     const { queryWords } = state.rag.expandQuery(query);
@@ -800,26 +1031,39 @@
       }
     }
 
-    const useExternal =
-      state.settings.provider !== "builtin" && Boolean(state.settings.apiKey.trim()) && hits.length > 0;
+    const active = getActiveModel();
+    const apiKey = active.provider === "gemini"
+      ? (state.settings.apiKey || DEFAULT_GEMINI_KEY)
+      : state.settings.apiKey;
+    const useExternal = active.provider !== "builtin" && Boolean((apiKey || "").trim()) && hits.length > 0;
 
     if (!useExternal) {
-      renderBuiltinCard(placeholder, query, hits, queryWords);
+      renderBuiltinCard(placeholder, query, hits, queryWords, Date.now() - startTime);
       els.chatMessages.scrollTop = els.chatMessages.scrollHeight;
       return;
     }
 
     try {
-      const aiReply = await callExternalAI(query, hits);
-      renderAICard(placeholder, aiReply.label, aiReply.text, hits, queryWords);
+      const reply = await callExternalAI(query, hits);
+      renderAICard(
+        placeholder,
+        reply.publicLabel,
+        reply.realModel,
+        reply.text,
+        hits,
+        queryWords,
+        Date.now() - startTime
+      );
     } catch (err) {
-      renderBuiltinCard(placeholder, query, hits, queryWords);
-      const notice = document.createElement("div");
-      notice.className = "form-help";
-      notice.style.color = "var(--warning)";
-      notice.style.marginTop = "0.5rem";
-      notice.textContent = `Note: External AI request failed (${err.message}). Fell back to Built-in Smart Q&A.`;
-      placeholder.querySelector(".msg-card")?.appendChild(notice);
+      renderBuiltinCard(placeholder, query, hits, queryWords, Date.now() - startTime);
+      if (state.devMode) {
+        const notice = document.createElement("div");
+        notice.className = "form-help";
+        notice.style.color = "var(--warning)";
+        notice.style.marginTop = "0.5rem";
+        notice.textContent = `Dev fallback note: ${err.message}`;
+        placeholder.querySelector(".msg-card")?.appendChild(notice);
+      }
     }
     els.chatMessages.scrollTop = els.chatMessages.scrollHeight;
   }
@@ -1167,33 +1411,54 @@
       renderReader();
     });
 
-    const openApiModal = () => els.apiModal.classList.add("open");
-    const closeApiModal = () => els.apiModal.classList.remove("open");
-    els.modeToggleBtn.addEventListener("click", openApiModal);
-    els.apiSettingsBtn.addEventListener("click", openApiModal);
-    els.apiModalClose.addEventListener("click", closeApiModal);
-    els.apiModal.addEventListener("click", (e) => {
+    els.modelSelect?.addEventListener("change", () => {
+      const nextId = els.modelSelect.value;
+      const model = MODEL_CATALOG.find((m) => m.id === nextId);
+      if (!model) return;
+      state.settings.modelId = model.id;
+      if (model.provider === "gemini" && !state.settings.apiKey) {
+        state.settings.apiKey = DEFAULT_GEMINI_KEY;
+      }
+      saveSettings();
+    });
+
+    const openApiModal = () => {
+      if (!state.devMode) return;
+      syncSettingsUI();
+      els.apiModal?.classList.add("open");
+    };
+    const closeApiModal = () => els.apiModal?.classList.remove("open");
+    els.devPanelBtn?.addEventListener("click", openApiModal);
+    els.devExitBtn?.addEventListener("click", () => setDevMode(false, true));
+    els.devModalExitBtn?.addEventListener("click", () => {
+      closeApiModal();
+      setDevMode(false, true);
+    });
+    els.apiModalClose?.addEventListener("click", closeApiModal);
+    els.apiModal?.addEventListener("click", (e) => {
       if (e.target === els.apiModal) closeApiModal();
     });
-    els.apiProviderSelect.addEventListener("change", () => {
-      const sel = els.apiProviderSelect.value;
-      els.apiKeyField.classList.toggle("hidden", sel === "builtin");
-      els.apiKeyInput.placeholder =
-        sel === "gemini"
-          ? "Built-in Gemini key active (or paste your own key…)"
-          : "Paste your OpenAI API key…";
+    els.apiProviderSelect?.addEventListener("change", () => {
+      const model = MODEL_CATALOG.find((m) => m.id === els.apiProviderSelect.value) || MODEL_CATALOG[0];
+      els.apiKeyField?.classList.toggle("hidden", model.provider === "builtin");
+      if (els.apiKeyInput) {
+        els.apiKeyInput.placeholder =
+          model.provider === "gemini"
+            ? "Built-in Gemini key active (or paste custom key…)"
+            : "Paste your OpenAI API key…";
+      }
     });
-    els.apiSaveBtn.addEventListener("click", () => {
-      const prov = els.apiProviderSelect.value;
-      const entered = els.apiKeyInput.value.trim();
-      state.settings.provider = prov;
+    els.apiSaveBtn?.addEventListener("click", () => {
+      const model = MODEL_CATALOG.find((m) => m.id === els.apiProviderSelect.value) || MODEL_CATALOG[0];
+      const entered = (els.apiKeyInput?.value || "").trim();
+      state.settings.modelId = model.id;
       state.settings.apiKey =
-        prov === "gemini" && !entered ? DEFAULT_GEMINI_KEY : entered;
+        model.provider === "gemini" && !entered ? DEFAULT_GEMINI_KEY : entered;
       saveSettings();
       closeApiModal();
     });
-    els.apiClearBtn.addEventListener("click", () => {
-      state.settings = { provider: "builtin", apiKey: "" };
+    els.apiClearBtn?.addEventListener("click", () => {
+      state.settings = { modelId: "lookup-1.0", apiKey: DEFAULT_GEMINI_KEY };
       saveSettings();
       closeApiModal();
     });

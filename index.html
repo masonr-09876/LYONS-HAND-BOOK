@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>USD 405 Lyons Handbook AI — Parent &amp; Student Policy Assistant</title>
-  <meta name="description" content="Ask questions about the Lyons USD 405 Parent-Student Handbook using instant chunked RAG search with page citations and Gemini AI support." />
+  <title>USD 405 Lyons Handbook — Parent &amp; Student Policy Lookup</title>
+  <meta name="description" content="Look up rules, policies, and page references across the Lyons USD 405 Parent-Student Handbook." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -21,22 +21,28 @@
           </svg>
         </div>
         <div class="brand-text">
-          <h1 class="brand-title">USD 405 Lyons Handbook AI</h1>
-          <p class="brand-subtitle" id="handbook-summary">Loading handbook index…</p>
+          <h1 class="brand-title">USD 405 Lyons Handbook</h1>
+          <p class="brand-subtitle" id="handbook-summary">Loading handbook…</p>
         </div>
       </div>
 
       <div class="header-actions">
-        <button type="button" class="mode-pill is-ai" id="mode-toggle-btn" title="Configure AI or Built-in Q&amp;A Mode">
+        <div class="model-picker-wrap" title="Choose Handbook Lookup version">
+          <span class="model-dot" aria-hidden="true"></span>
+          <select id="model-select" class="model-select" aria-label="Select Handbook Lookup version"></select>
+        </div>
+
+        <button type="button" class="dev-pill hidden" id="dev-panel-btn" title="Open Developer Settings">
           <span class="mode-dot" aria-hidden="true"></span>
-          <span id="mode-label">AI Mode: Gemini + RAG</span>
+          <span>DEV MODE</span>
         </button>
-        <button type="button" class="btn" id="upload-pdf-btn">
-          <span>Load / Shrink PDF</span>
+        <button type="button" class="btn btn-sm hidden" id="upload-pdf-btn">
+          <span>PDF Tool</span>
         </button>
-        <button type="button" class="btn btn-text-hide" id="api-settings-btn">
-          <span>AI Settings</span>
+        <button type="button" class="btn btn-sm hidden" id="dev-exit-btn">
+          <span>Exit Dev</span>
         </button>
+
         <button type="button" class="btn btn-icon" id="theme-toggle-btn" title="Switch light / dark theme" aria-label="Toggle light or dark theme">
           <span id="theme-label">Light</span>
         </button>
@@ -44,23 +50,22 @@
     </header>
 
     <nav class="mobile-view-tabs" aria-label="Workspace view">
-      <button type="button" class="mobile-tab active" data-mobile-view="chat" id="mobile-tab-chat">Ask AI</button>
+      <button type="button" class="mobile-tab active" data-mobile-view="chat" id="mobile-tab-chat">Policy Lookup</button>
       <button type="button" class="mobile-tab" data-mobile-view="reader" id="mobile-tab-reader">Handbook Reader</button>
     </nav>
 
     <main class="workspace" id="workspace" data-mobile-view="chat">
-      <section class="chat-pane" aria-label="Handbook Q&A Assistant">
+      <section class="chat-pane" aria-label="Handbook Policy Lookup">
         <div class="rag-status-strip">
-          <span id="rag-stats-text">Indexing handbook…</span>
-          <span id="rag-context-badge">Ready</span>
+          <span id="rag-stats-text">Loading handbook…</span>
+          <span id="rag-context-badge">Handbook Lookup 1.0</span>
         </div>
 
         <div class="chat-messages" id="chat-messages">
           <article class="welcome-panel">
-            <h2>Ask anything in the USD 405 Parent-Student Handbook</h2>
+            <h2>Look up any rule in the USD 405 Parent-Student Handbook</h2>
             <p>
-              Instead of feeding a 67-page PDF all at once (which hits AI &ldquo;file too big&rdquo; limits),
-              this assistant searches a compact chunked index and pulls only the matching policy sections with verified page citations.
+              Search across all 67 pages and 159 policy sections with clear summaries, exact handbook quotes, and clickable page citations.
             </p>
             <div class="topic-grid" id="topic-chips" aria-label="Popular handbook topics"></div>
           </article>
@@ -72,7 +77,7 @@
               <textarea
                 id="question-input"
                 rows="1"
-                placeholder="Ask a question (e.g., Are hoodies allowed? What happens if I'm tardy?)"
+                placeholder="Ask a question about the handbook (e.g., Are hoodies allowed? What happens if I'm tardy?)"
                 aria-label="Ask a question about the school handbook"
               ></textarea>
             </div>
@@ -112,43 +117,44 @@
     </main>
   </div>
 
+  <!-- Hidden Developer Settings Modal (only accessible when Dev Mode is unlocked via BIGBACKRULE) -->
   <div class="modal-backdrop" id="api-modal" role="dialog" aria-modal="true" aria-labelledby="api-modal-title">
     <div class="modal-dialog">
       <div class="modal-header">
-        <h3 id="api-modal-title">Answer Mode &amp; Optional AI API</h3>
+        <h3 id="api-modal-title">Developer Console — Real Models &amp; API Settings</h3>
         <button type="button" class="btn btn-sm" id="api-modal-close">Close</button>
       </div>
       <div class="info-callout">
-        <strong>Why this never hits &ldquo;file too big&rdquo;:</strong> Even if you connect Gemini or OpenAI, the app sends only the <strong>top 5 matching handbook excerpts (~1,500 words)</strong> per question — never the whole PDF.
+        <strong>Dev Mode Active:</strong> Real underlying model IDs, RAG chunk diagnostics, latency, and API key overrides are unlocked. Normal users only see the &ldquo;Handbook Lookup&rdquo; names.
       </div>
       <div class="form-field">
-        <label for="api-provider-select">Answer Engine</label>
-        <select id="api-provider-select">
-          <option value="gemini">Google Gemini (gemini-3.5-flash-lite + RAG chunks — Enabled)</option>
-          <option value="builtin">Smart Built-in Q&amp;A (Instant, offline, no API call)</option>
-          <option value="openai">OpenAI (gpt-4o-mini + RAG chunks)</option>
-        </select>
+        <label for="api-provider-select">Underlying Engine / Model</label>
+        <select id="api-provider-select"></select>
       </div>
       <div class="form-field" id="api-key-field">
-        <label for="api-key-input">API Key (stored only in your browser&rsquo;s localStorage)</label>
-        <input type="password" id="api-key-input" placeholder="Built-in Gemini key active (or paste your own key…)" autocomplete="off" />
-        <p class="form-help">Your key stays locally in your browser and is only sent directly to your chosen provider.</p>
+        <label for="api-key-input">Custom API Key Override (optional, saved locally in browser)</label>
+        <input type="password" id="api-key-input" placeholder="Built-in Gemini key active (or paste custom key…)" autocomplete="off" />
+        <p class="form-help">Leave blank on Gemini models to use the built-in key. Required only if switching to OpenAI.</p>
       </div>
-      <div class="modal-footer">
-        <button type="button" class="btn" id="api-clear-btn">Reset to Built-in</button>
-        <button type="button" class="btn btn-primary" id="api-save-btn">Save Mode</button>
+      <div class="modal-footer" style="justify-content: space-between; flex-wrap: wrap;">
+        <button type="button" class="btn btn-sm" id="api-clear-btn">Reset Defaults</button>
+        <div style="display: flex; gap: 0.5rem;">
+          <button type="button" class="btn" id="dev-modal-exit-btn">Exit Dev Mode</button>
+          <button type="button" class="btn btn-primary" id="api-save-btn">Save</button>
+        </div>
       </div>
     </div>
   </div>
 
+  <!-- PDF Loader & Export Modal (accessible from Dev Mode) -->
   <div class="modal-backdrop" id="upload-modal" role="dialog" aria-modal="true" aria-labelledby="upload-modal-title">
     <div class="modal-dialog">
       <div class="modal-header">
-        <h3 id="upload-modal-title">Load or Shrink Any Large Handbook PDF</h3>
+        <h3 id="upload-modal-title">Load or Export Handbook Data</h3>
         <button type="button" class="btn btn-sm" id="upload-modal-close">Close</button>
       </div>
       <div class="info-callout">
-        Have a huge PDF that won&rsquo;t upload to an AI or GitHub? Drop it below to extract its plain text right in your browser, ask questions immediately, or download a tiny text/JSON file.
+        Drop any PDF below to extract its plain text in your browser, test queries immediately, or export compact JSON/TXT files.
       </div>
       <div class="dropzone" id="pdf-dropzone">
         <strong>Drop a .pdf, .txt, or .json file here</strong>
@@ -158,10 +164,10 @@
       <p class="form-help hidden" id="upload-status" style="margin-top: 0.75rem;"></p>
       <div class="modal-footer" style="justify-content: space-between; flex-wrap: wrap;">
         <div style="display: flex; gap: 0.5rem;">
-          <button type="button" class="btn btn-sm" id="export-txt-btn">Download .TXT (~233 KB)</button>
-          <button type="button" class="btn btn-sm" id="export-json-btn">Download .JSON (~583 KB)</button>
+          <button type="button" class="btn btn-sm" id="export-txt-btn">Download .TXT</button>
+          <button type="button" class="btn btn-sm" id="export-json-btn">Download .JSON</button>
         </div>
-        <span class="form-help">Safe for GitHub &amp; AI prompts</span>
+        <span class="form-help">Compact &amp; GitHub-ready</span>
       </div>
     </div>
   </div>
